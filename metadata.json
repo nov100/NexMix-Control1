@@ -1,0 +1,6 @@
+{
+  "name": "NexMix Control",
+  "description": "Desktop Windows PC audio controller powered by Electron, React, and .NET 8 NAudio with Master volume, real-time L/R peak meters, and multi-theme studio UI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

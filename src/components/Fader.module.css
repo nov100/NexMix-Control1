@@ -1,0 +1,114 @@
+.faderWrap {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  width: 40px;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+  cursor: ns-resize;
+}
+
+.faderDisabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.scaleTicks {
+  position: absolute;
+  inset: 18px 0 18px 0;
+  pointer-events: none;
+}
+
+.tickRow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  transform: translateY(-50%);
+}
+
+.tickLine {
+  width: 6px;
+  height: 1px;
+  background: rgba(139, 150, 184, 0.42);
+}
+
+.tickMajor {
+  width: 8px;
+  height: 1.5px;
+  background: rgba(241, 245, 255, 0.78);
+}
+
+.slot {
+  position: relative;
+  width: 6px;
+  margin: 18px 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #05070e 0%, #101627 50%, #05070e 100%);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.fill {
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  bottom: 0;
+  border-radius: 999px;
+  opacity: 0.78;
+  pointer-events: none;
+}
+
+.thumb {
+  position: absolute;
+  left: 50%;
+  width: 30px;
+  height: 36px;
+  transform: translate(-50%, 50%);
+  border-radius: 5px;
+  border: 1px solid #5e6a8d;
+  background: linear-gradient(
+    180deg,
+    #4b5675 0%,
+    #2d354c 18%,
+    #1b2030 48%,
+    #353f59 52%,
+    #1c2233 82%,
+    #3f4965 100%
+  );
+  box-shadow:
+    0 5px 12px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.6);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  pointer-events: none;
+}
+
+.thumbActive {
+  border-color: #a9b6dc;
+  box-shadow:
+    0 6px 14px rgba(0, 0, 0, 0.75),
+    0 0 0 1px rgba(34, 211, 238, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.grip {
+  width: 18px;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.centerStripe {
+  width: 24px;
+  height: 3px;
+  border-radius: 1px;
+  box-shadow: 0 0 6px currentColor;
+}
