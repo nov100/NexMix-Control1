@@ -8,6 +8,10 @@ export interface WindowStateInfo {
   isMaximized: boolean;
 }
 
+export interface WindowVisibilityInfo {
+  visible: boolean;
+}
+
 export type BridgeStatus = 'starting' | 'connected' | 'restarting' | 'error';
 
 export interface BridgeStatusInfo {
@@ -65,6 +69,19 @@ export interface MasterMeterPayload {
   apps?: Record<string, number>;
 }
 
+export interface VisualizerDataPayload {
+  bands: number[];
+  waveform: number[];
+  left: number;
+  right: number;
+}
+
+export interface VisualizerStatusPayload {
+  active: boolean;
+  deviceName: string;
+  error: string | null;
+}
+
 contextBridge.exposeInMainWorld('nexmix', {
   isElectron: true,
   platform: process.platform,
@@ -79,6 +96,13 @@ contextBridge.exposeInMainWorld('nexmix', {
       ipcRenderer.on('window:state', listener);
       return () => {
         ipcRenderer.removeListener('window:state', listener);
+      };
+    },
+    onVisibilityChange: (cb: (info: WindowVisibilityInfo) => void) => {
+      const listener = (_event: unknown, info: WindowVisibilityInfo) => cb(info);
+      ipcRenderer.on('window:visibility', listener);
+      return () => {
+        ipcRenderer.removeListener('window:visibility', listener);
       };
     },
   },
@@ -143,5 +167,24 @@ contextBridge.exposeInMainWorld('nexmix', {
   eq: {
     getStatus: () => ipcRenderer.invoke('eq:get-status'),
     apply: (eqState: unknown) => ipcRenderer.invoke('eq:apply', eqState),
+  },
+  visualizer: {
+    start: () => ipcRenderer.invoke('visualizer:start'),
+    stop: () => ipcRenderer.invoke('visualizer:stop'),
+    isVisible: () => ipcRenderer.invoke('visualizer:is-visible'),
+    onData: (cb: (payload: VisualizerDataPayload) => void) => {
+      const listener = (_event: unknown, payload: VisualizerDataPayload) => cb(payload);
+      ipcRenderer.on('visualizer:data', listener);
+      return () => {
+        ipcRenderer.removeListener('visualizer:data', listener);
+      };
+    },
+    onStatus: (cb: (payload: VisualizerStatusPayload) => void) => {
+      const listener = (_event: unknown, payload: VisualizerStatusPayload) => cb(payload);
+      ipcRenderer.on('visualizer:status', listener);
+      return () => {
+        ipcRenderer.removeListener('visualizer:status', listener);
+      };
+    },
   },
 });

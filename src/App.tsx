@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { audioMeterHub } from './audio/meterHub';
+import { visualizerHub } from './audio/visualizerHub';
 import { EqPanel } from './components/EqPanel';
 import { FaderBank } from './components/FaderBank';
 import { MetersView } from './components/MetersView';
@@ -7,6 +8,7 @@ import { ProfilesView } from './components/ProfilesView';
 import { SettingsView } from './components/SettingsView';
 import { SplashScreen } from './components/SplashScreen';
 import { TopBar } from './components/TopBar';
+import { VisualizerView } from './components/VisualizerView';
 import { useAudioStore } from './store';
 import styles from './App.module.css';
 
@@ -20,6 +22,7 @@ export default function App() {
   const applySessionsFromBridge = useAudioStore((s) => s.applySessionsFromBridge);
   const setApoStatus = useAudioStore((s) => s.setApoStatus);
   const setAppVersion = useAudioStore((s) => s.setAppVersion);
+  const setVisualizerStatus = useAudioStore((s) => s.setVisualizerStatus);
   const [showSplash, setShowSplash] = useState(true);
 
   useEffect(() => {
@@ -94,6 +97,25 @@ export default function App() {
     };
   }, [setBridgeStatus, applyMasterFromBridge, applyDevicesFromBridge, applySessionsFromBridge]);
 
+  // Connect real WASAPI loopback visualizer IPC listeners (stays idle unless page starts capture)
+  useEffect(() => {
+    const visApi = window.nexmix?.visualizer;
+    if (!visApi) return;
+
+    const offData = visApi.onData((payload) => {
+      visualizerHub.pushFrame(payload.bands, payload.waveform, payload.left, payload.right);
+    });
+
+    const offStatus = visApi.onStatus((status) => {
+      setVisualizerStatus(status);
+    });
+
+    return () => {
+      offData();
+      offStatus();
+    };
+  }, [setVisualizerStatus]);
+
   // Check Equalizer APO installation & load saved nexmix.txt on startup (without modifying files)
   useEffect(() => {
     const eqApi = window.nexmix?.eq;
@@ -132,6 +154,7 @@ export default function App() {
       {activeView === 'profiles' && <ProfilesView />}
       {activeView === 'meters' && <MetersView />}
       {activeView === 'settings' && <SettingsView />}
+      {activeView === 'visualizer' && <VisualizerView />}
     </div>
   );
 }

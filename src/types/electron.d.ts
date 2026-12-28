@@ -6,6 +6,10 @@ export interface WindowStateInfo {
   isMaximized: boolean;
 }
 
+export interface WindowVisibilityInfo {
+  visible: boolean;
+}
+
 export interface BridgeStatusInfo {
   status: Exclude<BridgeStatus, 'unavailable'>;
   error: string | null;
@@ -61,6 +65,19 @@ export interface MasterMeterPayload {
   apps?: Record<string, number>;
 }
 
+export interface VisualizerDataPayload {
+  bands: number[]; // 64 log-spaced bands (40 Hz - 16 kHz), 0..1
+  waveform: number[]; // 128 samples, -1..1
+  left: number; // 0..1
+  right: number; // 0..1
+}
+
+export interface VisualizerStatusPayload {
+  active: boolean;
+  deviceName: string;
+  error: string | null;
+}
+
 export interface ApoStatusInfo {
   installed: boolean;
   configDir: string | null;
@@ -86,6 +103,7 @@ export interface NexMixBridge {
     close: () => Promise<void>;
     isMaximized: () => Promise<boolean>;
     onStateChange: (cb: (info: WindowStateInfo) => void) => () => void;
+    onVisibilityChange: (cb: (info: WindowVisibilityInfo) => void) => () => void;
   };
   audio: {
     getState: () => Promise<{
@@ -116,6 +134,13 @@ export interface NexMixBridge {
   eq: {
     getStatus: () => Promise<ApoStatusInfo>;
     apply: (eqState: EqState) => Promise<ApoStatusInfo>;
+  };
+  visualizer: {
+    start: () => Promise<void>;
+    stop: () => Promise<void>;
+    isVisible: () => Promise<boolean>;
+    onData: (cb: (payload: VisualizerDataPayload) => void) => () => void;
+    onStatus: (cb: (payload: VisualizerStatusPayload) => void) => () => void;
   };
 }
 

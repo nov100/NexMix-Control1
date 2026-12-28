@@ -31,6 +31,13 @@ import_electron.contextBridge.exposeInMainWorld("nexmix", {
       return () => {
         import_electron.ipcRenderer.removeListener("window:state", listener);
       };
+    },
+    onVisibilityChange: (cb) => {
+      const listener = (_event, info) => cb(info);
+      import_electron.ipcRenderer.on("window:visibility", listener);
+      return () => {
+        import_electron.ipcRenderer.removeListener("window:visibility", listener);
+      };
     }
   },
   audio: {
@@ -92,5 +99,24 @@ import_electron.contextBridge.exposeInMainWorld("nexmix", {
   eq: {
     getStatus: () => import_electron.ipcRenderer.invoke("eq:get-status"),
     apply: (eqState) => import_electron.ipcRenderer.invoke("eq:apply", eqState)
+  },
+  visualizer: {
+    start: () => import_electron.ipcRenderer.invoke("visualizer:start"),
+    stop: () => import_electron.ipcRenderer.invoke("visualizer:stop"),
+    isVisible: () => import_electron.ipcRenderer.invoke("visualizer:is-visible"),
+    onData: (cb) => {
+      const listener = (_event, payload) => cb(payload);
+      import_electron.ipcRenderer.on("visualizer:data", listener);
+      return () => {
+        import_electron.ipcRenderer.removeListener("visualizer:data", listener);
+      };
+    },
+    onStatus: (cb) => {
+      const listener = (_event, payload) => cb(payload);
+      import_electron.ipcRenderer.on("visualizer:status", listener);
+      return () => {
+        import_electron.ipcRenderer.removeListener("visualizer:status", listener);
+      };
+    }
   }
 });

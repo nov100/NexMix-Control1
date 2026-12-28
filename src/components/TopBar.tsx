@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Activity,
+  AudioLines,
   FolderOpen,
   Maximize2,
   Minimize2,
@@ -19,6 +20,7 @@ const NAV_ITEMS: Array<{ id: AppView; label: string; icon: typeof SlidersHorizon
   { id: 'profiles', label: 'โปรไฟล์', icon: FolderOpen },
   { id: 'meters', label: 'Meters', icon: Activity },
   { id: 'settings', label: 'Settings', icon: Settings },
+  { id: 'visualizer', label: 'Audio Visualizer', icon: AudioLines },
 ];
 
 export function NexMixLogoIcon({ size = 16 }: { size?: number }) {

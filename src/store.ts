@@ -14,11 +14,56 @@ import type {
   OutputDeviceInfo,
 } from './types/electron';
 
-export type AppView = 'mixer' | 'profiles' | 'meters' | 'settings';
+export type AppView = 'mixer' | 'profiles' | 'meters' | 'settings' | 'visualizer';
 export type ThemeId = 'aurora' | 'sunset' | 'emerald';
 export type EqPresetId = 'flat' | 'bass' | 'vocal';
 
+export type VisualizerStyle =
+  | 'spectrum-bars'
+  | 'spectrum-wave'
+  | 'circular'
+  | 'particle-ring'
+  | 'waveform'
+  | 'spectrum-3d'
+  | 'particle-wave'
+  | 'vu-meter';
+
+export type VisualizerColorScheme = 'rainbow' | 'cyan-purple' | 'orange-red' | 'green';
+export type VisualizerTheme = 'neon' | 'soft' | 'minimal';
+
+export interface VisualizerPrefs {
+  style: VisualizerStyle;
+  colorScheme: VisualizerColorScheme;
+  visTheme: VisualizerTheme;
+  sensitivity: number; // 0..100
+  smoothing: number; // 0..100
+  enabled: boolean;
+  panelOpen: boolean;
+}
+
 const STORAGE_THEME_KEY = 'nexmix.theme';
+const STORAGE_VISUALIZER_KEY = 'nexmix.visualizer';
+
+const DEFAULT_VISUALIZER_PREFS: VisualizerPrefs = {
+  style: 'spectrum-bars',
+  colorScheme: 'rainbow',
+  visTheme: 'neon',
+  sensitivity: 70,
+  smoothing: 60,
+  enabled: true,
+  panelOpen: true,
+};
+
+const VALID_VIS_STYLES = new Set<VisualizerStyle>([
+  'spectrum-bars',
+  'spectrum-wave',
+  'circular',
+  'particle-ring',
+  'waveform',
+  'spectrum-3d',
+  'particle-wave',
+  'vu-meter',
+]);
 
 function loadSavedTheme(): ThemeId {
   try {
@@ -28,6 +73,57 @@ function loadSavedTheme(): ThemeId {
     // Ignore storage errors
   }
   return 'aurora';
+}
+
+function loadSavedVisualizerPrefs(): VisualizerPrefs {
+  try {
+    const raw = localStorage.getItem(STORAGE_VISUALIZER_KEY);
+    if (!raw) return DEFAULT_VISUALIZER_PREFS;
+    const parsed = JSON.parse(raw) as Partial<VisualizerPrefs>;
+    const style =
+      parsed.style && VALID_VIS_STYLES.has(parsed.style) && parsed.style === 'spectrum-bars'
+        ? parsed.style
+        : 'spectrum-bars';
+    const colorScheme: VisualizerColorScheme =
+      parsed.colorScheme === 'rainbow' ||
+      parsed.colorScheme === 'cyan-purple' ||
+      parsed.colorScheme === 'orange-red' ||
+      parsed.colorScheme === 'green'
+        ? parsed.colorScheme
+        : DEFAULT_VISUALIZER_PREFS.colorScheme;
+    const visTheme: VisualizerTheme =
+      parsed.visTheme === 'neon' || parsed.visTheme === 'soft' || parsed.visTheme === 'minimal'
+        ? parsed.visTheme
+        : DEFAULT_VISUALIZER_PREFS.visTheme;
+    const sensitivity =
+      typeof parsed.sensitivity === 'number' && Number.isFinite(parsed.sensitivity)
+        ? Math.max(0, Math.min(100, Math.round(parsed.sensitivity)))
+        : DEFAULT_VISUALIZER_PREFS.sensitivity;
+    const smoothing =
+      typeof parsed.smoothing === 'number' && Number.isFinite(parsed.smoothing)
+        ? Math.max(0, Math.min(100, Math.round(parsed.smoothing)))
+        : DEFAULT_VISUALIZER_PREFS.smoothing;
+    return {
+      style,
+      colorScheme,
+      visTheme,
+      sensitivity,
+      smoothing,
+      enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : DEFAULT_VISUALIZER_PREFS.enabled,
+      panelOpen:
+        typeof parsed.panelOpen === 'boolean' ? parsed.panelOpen : DEFAULT_VISUALIZER_PREFS.panelOpen,
+    };
+  } catch {
+    return DEFAULT_VISUALIZER_PREFS;
+  }
+}
+
+function persistVisualizerPrefs(prefs: VisualizerPrefs): void {
+  try {
+    localStorage.setItem(STORAGE_VISUALIZER_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
@@ -144,6 +240,14 @@ export interface AudioStoreState {
   eq: EqState;
   apoStatus: ApoStatusInfo;
 
+  // Audio Visualizer state
+  visualizer: VisualizerPrefs;
+  visualizerRunning: boolean;
+  visualizerFullscreen: boolean;
+  visualizerCaptureActive: boolean;
+  visualizerDeviceName: string;
+  visualizerError: string | null;
+
   // Navigation, Version & Theme actions
   setActiveView: (view: AppView) => void;
   toggleMaxView: () => void;
@@ -195,6 +299,12 @@ export interface AudioStoreState {
 
   // Profile apply action
   applyProfileSnapshot: (snapshot: ProfileSnapshot) => ApplyProfileResult;
+
+  // Audio Visualizer actions
+  updateVisualizerPrefs: (patch: Partial<VisualizerPrefs>) => void;
+  setVisualizerRunning: (running: boolean) => void;
+  setVisualizerFullscreen: (fullscreen: boolean) => void;
+  setVisualizerStatus: (payload: { active: boolean; deviceName: string; error: string | null }) => void;
 }
 
 export const useAudioStore = create<AudioStoreState>((set, get) => ({
@@ -229,6 +339,13 @@ export const useAudioStore = create<AudioStoreState>((set, get) => ({
 
   eq: createInitialEqState(),
   apoStatus: INITIAL_APO_STATUS,
+
+  visualizer: loadSavedVisualizerPrefs(),
+  visualizerRunning: loadSavedVisualizerPrefs().enabled,
+  visualizerFullscreen: false,
+  visualizerCaptureActive: false,
+  visualizerDeviceName: '',
+  visualizerError: null,
 
   setActiveView: (view) => set({ activeView: view }),
   toggleMaxView: () => set((s) => ({ maxView: !s.maxView })),
@@ -721,4 +838,49 @@ export const useAudioStore = create<AudioStoreState>((set, get) => ({
 
     return { matchedApps, skippedApps };
   },
+
+  updateVisualizerPrefs: (patch) => {
+    const state = get();
+    const nextPrefs: VisualizerPrefs = {
+      style: patch.style ?? state.visualizer.style,
+      colorScheme: patch.colorScheme ?? state.visualizer.colorScheme,
+      visTheme: patch.visTheme ?? state.visualizer.visTheme,
+      sensitivity:
+        patch.sensitivity !== undefined
+          ? Math.round(clamp(patch.sensitivity, 0, 100))
+          : state.visualizer.sensitivity,
+      smoothing:
+        patch.smoothing !== undefined
+          ? Math.round(clamp(patch.smoothing, 0, 100))
+          : state.visualizer.smoothing,
+      enabled: patch.enabled !== undefined ? Boolean(patch.enabled) : state.visualizer.enabled,
+      panelOpen: patch.panelOpen !== undefined ? Boolean(patch.panelOpen) : state.visualizer.panelOpen,
+    };
+    persistVisualizerPrefs(nextPrefs);
+
+    if (patch.enabled === false) {
+      set({
+        visualizer: nextPrefs,
+        visualizerRunning: false,
+        visualizerCaptureActive: false,
+      });
+      return;
+    }
+
+    set({ visualizer: nextPrefs });
+  },
+
+  setVisualizerRunning: (running) => {
+    if (running && !get().visualizer.enabled) return;
+    set({ visualizerRunning: running });
+  },
+
+  setVisualizerFullscreen: (fullscreen) => set({ visualizerFullscreen: fullscreen }),
+
+  setVisualizerStatus: (payload) =>
+    set({
+      visualizerCaptureActive: payload.active,
+      visualizerDeviceName: payload.deviceName,
+      visualizerError: payload.error,
+    }),
 }));

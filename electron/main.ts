@@ -71,6 +71,19 @@ interface PendingCommand {
   timer: NodeJS.Timeout;
 }
 
+interface VisualizerDataPayload {
+  bands: number[];
+  waveform: number[];
+  left: number;
+  right: number;
+}
+
+interface VisualizerStatusPayload {
+  active: boolean;
+  deviceName: string;
+  error: string | null;
+}
+
 const DEFAULT_BOUNDS: StoredBounds = {
   width: 1440,
   height: 900,
@@ -411,6 +424,23 @@ function handleBridgeLine(line: string): void {
       right: typeof msg.right === 'number' ? Math.max(0, Math.min(1, msg.right)) : 0,
       apps,
     });
+  } else if (type === 'visualizer') {
+    const rawBands = Array.isArray(msg.bands) ? msg.bands : [];
+    const rawWaveform = Array.isArray(msg.waveform) ? msg.waveform : [];
+    const payload: VisualizerDataPayload = {
+      bands: rawBands.map((v) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0)),
+      waveform: rawWaveform.map((v) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0)),
+      left: typeof msg.left === 'number' && Number.isFinite(msg.left) ? Math.max(0, Math.min(1, msg.left)) : 0,
+      right: typeof msg.right === 'number' && Number.isFinite(msg.right) ? Math.max(0, Math.min(1, msg.right)) : 0,
+    };
+    sendToRenderer('visualizer:data', payload);
+  } else if (type === 'visualizerStatus') {
+    const payload: VisualizerStatusPayload = {
+      active: Boolean(msg.active),
+      deviceName: typeof msg.deviceName === 'string' ? msg.deviceName : '',
+      error: typeof msg.error === 'string' ? msg.error : null,
+    };
+    sendToRenderer('visualizer:status', payload);
   } else if (type === 'error') {
     const message = typeof msg.message === 'string' ? msg.message : 'AudioBridge error';
     lastBridgeError = message;
@@ -608,12 +638,36 @@ function createWindow(): void {
   mainWindow.on('maximize', sendWindowState);
   mainWindow.on('unmaximize', sendWindowState);
 
+  mainWindow.on('minimize', () => {
+    sendBridgeCommand({ cmd: 'stopVisualizer' });
+    sendToRenderer('window:visibility', { visible: false });
+  });
+
+  mainWindow.on('hide', () => {
+    sendBridgeCommand({ cmd: 'stopVisualizer' });
+    sendToRenderer('window:visibility', { visible: false });
+  });
+
+  mainWindow.on('restore', () => {
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+      sendToRenderer('window:visibility', { visible: true });
+    }
+  });
+
+  mainWindow.on('show', () => {
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isMinimized()) {
+      sendToRenderer('window:visibility', { visible: true });
+    }
+  });
+
   mainWindow.on('close', (event) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       saveWindowBounds(mainWindow);
     }
     if (!isQuitting) {
       event.preventDefault();
+      sendBridgeCommand({ cmd: 'stopVisualizer' });
+      sendToRenderer('window:visibility', { visible: false });
       mainWindow?.hide();
     }
   });
@@ -743,6 +797,25 @@ function registerIpcHandlers(): void {
     restartAttempts = 0;
     await stopBridgeAsync(true);
     startBridge();
+  });
+
+  // Visualizer loopback capture IPC
+  ipcMain.handle('visualizer:start', () => {
+    const visible = Boolean(
+      mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized()
+    );
+    if (!visible) return;
+    sendBridgeCommand({ cmd: 'startVisualizer' });
+  });
+
+  ipcMain.handle('visualizer:stop', () => {
+    sendBridgeCommand({ cmd: 'stopVisualizer' });
+  });
+
+  ipcMain.handle('visualizer:is-visible', () => {
+    return Boolean(
+      mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized()
+    );
   });
 
   // Equalizer APO IPC

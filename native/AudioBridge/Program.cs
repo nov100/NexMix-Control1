@@ -37,6 +37,9 @@ internal static class Program
     private static string _lastSessionsSignature = string.Empty;
     private static long _lastSessionRefreshMs;
     private static long _lastVolumePollMs;
+    private static long _lastVisualizerEmitMs;
+    private static bool _visualizerWanted;
+    private static VisualizerEngine? _visualizer;
 
     private static readonly CancellationTokenSource Cts = new();
 
@@ -87,6 +90,7 @@ internal static class Program
         try
         {
             _enumerator = new MMDeviceEnumerator();
+            _visualizer = new VisualizerEngine(OnVisualizerStatus);
             _notificationClient = new NotificationClient(OnEndpointEvent);
             _enumerator.RegisterEndpointNotificationCallback(_notificationClient);
 
@@ -167,6 +171,45 @@ internal static class Program
         }
     }
 
+    private static void OnVisualizerStatus(bool active, string deviceName, string? error)
+    {
+        WriteJson(new
+        {
+            type = "visualizerStatus",
+            active,
+            deviceName,
+            error
+        });
+    }
+
+    private static void StartVisualizerForCurrentDevice()
+    {
+        MMDevice? deviceCopy;
+        string deviceName;
+        lock (DeviceLock)
+        {
+            _visualizerWanted = true;
+            deviceCopy = _device;
+            deviceName = _deviceName;
+        }
+
+        if (_visualizer is null) return;
+        _visualizer.Start(deviceCopy, deviceName);
+    }
+
+    private static void StopVisualizer(bool clearWanted)
+    {
+        lock (DeviceLock)
+        {
+            if (clearWanted)
+            {
+                _visualizerWanted = false;
+            }
+        }
+
+        _visualizer?.Stop();
+    }
+
     private static void OnEndpointEvent(bool defaultChanged)
     {
         // Rebind on a background thread to avoid deadlocking the COM notification thread.
@@ -237,6 +280,20 @@ internal static class Program
 
     private static void BindDevice(string? preferredDeviceId, bool isInitialReady)
     {
+        // Stop any active loopback capture before disposing the bound MMDevice.
+        bool restartVisualizer;
+        lock (DeviceLock)
+        {
+            restartVisualizer = _visualizerWanted;
+        }
+        if (restartVisualizer)
+        {
+            _visualizer?.Stop();
+        }
+
+        MMDevice? newlyBoundDevice = null;
+        string newlyBoundName = string.Empty;
+
         lock (DeviceLock)
         {
             DisposeSessionGroupsLocked();
@@ -282,6 +339,8 @@ internal static class Program
                 _device = nextDevice;
                 _deviceId = nextDevice.ID ?? string.Empty;
                 _deviceName = nextDevice.FriendlyName ?? "Default Output";
+                newlyBoundDevice = nextDevice;
+                newlyBoundName = _deviceName;
 
                 // Read current Windows values first — never overwrite volume on startup.
                 _masterVolume = Clamp01(nextDevice.AudioEndpointVolume.MasterVolumeLevelScalar);
@@ -307,6 +366,15 @@ internal static class Program
                     message = $"No active output device available: {ex.Message}"
                 });
             }
+        }
+
+        if (restartVisualizer && newlyBoundDevice is not null)
+        {
+            _visualizer?.Start(newlyBoundDevice, newlyBoundName);
+        }
+        else if (restartVisualizer)
+        {
+            OnVisualizerStatus(false, string.Empty, "ไม่พบอุปกรณ์เสียงขาออกที่ใช้งานได้");
         }
     }
 
@@ -1206,7 +1274,16 @@ internal static class Program
                     break;
                 }
 
+                case "startVisualizer":
+                    _ = Task.Run(StartVisualizerForCurrentDevice);
+                    break;
+
+                case "stopVisualizer":
+                    StopVisualizer(clearWanted: true);
+                    break;
+
                 case "shutdown":
+                    StopVisualizer(clearWanted: true);
                     Cts.Cancel();
                     break;
             }
@@ -1456,6 +1533,24 @@ internal static class Program
                     apps = appPeaks
                 });
             }
+
+            // Emit real WASAPI loopback FFT + waveform <= 40 Hz only when visualizer capture is running
+            if (_visualizer is { IsRunning: true } && nowMs - _lastVisualizerEmitMs >= 26)
+            {
+                _lastVisualizerEmitMs = nowMs;
+                var frame = _visualizer.BuildFrame();
+                if (frame is not null)
+                {
+                    WriteJson(new
+                    {
+                        type = "visualizer",
+                        bands = frame.Bands,
+                        waveform = frame.Waveform,
+                        left = frame.Left,
+                        right = frame.Right
+                    });
+                }
+            }
         }
     }
 
@@ -1467,6 +1562,9 @@ internal static class Program
 
     private static void Cleanup()
     {
+        _visualizer?.Dispose();
+        _visualizer = null;
+
         lock (DeviceLock)
         {
             DisposeSessionGroupsLocked();
